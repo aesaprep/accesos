@@ -398,11 +398,17 @@ function distanciaMetros(lat1, lon1, lat2, lon2) {
 }
 
 /* ---------- Fichar ---------- */
-async function fichar() {
+// Location is NOT asked for any more (students could not check in if they had refused it once).
+// It is only used if the school switches it back on in the sheet (Config → exigir_ubicacion = SI):
+// then the server answers that it is needed and the page asks for it.
+async function fichar(conUbicacion) {
   const token = almacen.get('token');
   if (!token) return mostrarVincular();
-  cargando('ubicando');
-  const ubicacion = await obtenerUbicacion();
+  let ubicacion = 'DESCONOCIDO';
+  if (conUbicacion === true) {
+    cargando('ubicando');
+    ubicacion = await obtenerUbicacion();
+  }
   cargando('registrando');
   const alumno = almacen.get('alumno') || {};
   try {
@@ -416,16 +422,18 @@ async function fichar() {
       almacen.del('token');
       return mostrarVincular(t('tokenInvalido'));
     }
-    // Si el móvil aún no conocía las coordenadas del colegio, las guarda y lo intenta una vez más
-    if ((e.codigo === 'UBICACION_NECESARIA' || e.codigo === 'FUERA_DEL_CENTRO') && e.datos && e.datos.centro) {
+    // Only if the school still requires location: keep the school's coordinates and try again WITH location
+    const pideUbicacion = e.codigo === 'UBICACION_NECESARIA' || e.codigo === 'FUERA_DEL_CENTRO';
+    if (pideUbicacion && e.datos && e.datos.centro) {
       const antes = JSON.stringify(almacen.get('centro'));
       almacen.set('centro', e.datos.centro);
-      if (antes !== JSON.stringify(e.datos.centro) && !fichar.reintentado) { fichar.reintentado = true; return fichar(); }
+      if (conUbicacion !== true) return fichar(true);
+      if (antes !== JSON.stringify(e.datos.centro) && !fichar.reintentado) { fichar.reintentado = true; return fichar(true); }
     }
     fichar.reintentado = false;
     const TITULOS = { CONEXION: 'errConexionTitulo', UBICACION_NECESARIA: 'ubicacionTitulo', FUERA_DEL_CENTRO: 'fueraTitulo' };
     const reintentable = ['CONEXION', 'OCUPADO', 'ERROR_SERVIDOR', 'UBICACION_NECESARIA', 'FUERA_DEL_CENTRO'].indexOf(e.codigo) >= 0;
-    mostrarError(() => t(TITULOS[e.codigo] || 'errTitulo'), () => textoError(e), reintentable ? fichar : null);
+    mostrarError(() => t(TITULOS[e.codigo] || 'errTitulo'), () => textoError(e), reintentable ? () => fichar(pideUbicacion) : null);
   }
 }
 
